@@ -1,0 +1,301 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Compliance Constraints Classifier — Demo</title>
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial; max-width: 900px; margin: 24px auto; color: #111; }
+    h1 { font-size: 20px; margin-bottom: 6px; }
+    p { margin-top: 4px; color: #333; }
+    .controls { margin: 12px 0 18px; }
+    .reports { display:block; gap:12px; }
+    .report { border: 1px solid #ddd; border-radius: 6px; padding: 12px; margin-bottom: 10px; background:#fff; }
+    .meta { font-size: 12px; color: #666; margin-bottom: 8px; }
+    button { padding:6px 10px; border-radius:6px; border:1px solid #bbb; background:#f7f7f7; cursor:pointer; }
+    button.primary { background:#2563eb; color:white; border-color:#1e4db7; }
+    .shareable { background: #f0fdf4; border-color:#bbf7d0; }
+    .restricted { background: #fff7f7; border-color:#ffbcbc; }
+    .tag { display:inline-block; padding:4px 8px; border-radius:12px; background:#eee; margin:2px 4px 2px 0; font-size:12px; }
+    .detected { margin-top:8px; font-size:13px; }
+    table { width:100%; border-collapse:collapse; margin-top:10px; }
+    th, td { text-align:left; padding:6px 8px; border-bottom:1px solid #eee; font-size:13px; }
+    .counts { margin-top:8px; font-weight:600; }
+    label { display:block; margin:8px 0 4px; font-size:13px; }
+    textarea { width:100%; min-height:70px; padding:8px; font-family:inherit; font-size:14px; border-radius:6px; border:1px solid #ddd; }
+    .small { font-size:12px; color:#555; }
+    .download { margin-left:6px; }
+    .highlight { background: #fff3bf; padding:0 4px; border-radius:3px; }
+  </style>
+</head>
+<body>
+  <h1>Compliance Constraints Classifier — Demo</h1>
+  <p class="small">This demo flags simple sensitive items in mock CTI reports and classifies each as <strong>SHAREABLE</strong> or <strong>RESTRICTED</strong>. It uses heuristic pattern checks only.</p>
+
+  <div class="controls">
+    <button class="primary" onclick="runAll()">Run check on all reports</button>
+    <button onclick="clearResults()">Clear results</button>
+  </div>
+
+  <label for="newReport">Add custom report (paste text then click Add)</label>
+  <textarea id="newReport" placeholder="E.g. 'Login from john.doe@example.com at 2025-09-01. IP 203.0.113.45.'"></textarea>
+  <div style="margin-top:8px;">
+    <button onclick="addCustom()">Add report</button>
+  </div>
+
+  <h2 style="margin-top:18px;">Reports</h2>
+  <div id="reports" class="reports"></div>
+
+  <div id="summary" class="counts"></div>
+
+<script>
+/* ---------------------------
+   SAMPLE REPORTS
+   You can edit or add samples here.
+   --------------------------- */
+   const sampleReports = [
+  {id:1, text:"Observed malware communicating with domain bad-example.com and hash d41d8cd98f00b204e9800998ecf8427e. No personal data found."},
+  {id:2, text:"Internal incident: login from john.doe@example.com. Customer name: Jane Doe. Device ID: 0123456789abcdef."},
+  {id:3, text:"Network scan detected IP 203.0.113.45 with suspicious port activity."},
+  {id:4, text:"Logs include phone +61 412 345 678 and address 12 Example St, Brisbane."},
+  {id:5, text:"Threat feed: suspicious domain evil[.]com and sample hash 9e107d9d372bb6826bd81d3542a419d6."},
+  {id:6, text:"Report: credential dump containing emails alice@org.com, bob@org.com and employee IDs."},
+  {id:7, text:"Detected phishing domain secure-login-updates.net impersonating a banking portal."},
+  {id:8, text:"Malware sample hash 5f4dcc3b5aa765d61d8327deb882cf99 contacted C2 server 198.51.100.14."},
+  {id:9, text:"Suspicious PowerShell command execution observed on host WIN-23EXAMPLE."},
+  {id:10, text:"File upload contained potential ransomware signature matching SHA256 a54d88e06612d820bc3be72877c74f257b561b19a."},
+  {id:11, text:"Detected unauthorized SSH attempt from IP 185.99.132.10 targeting production servers."},
+  {id:12, text:"Email header indicates spoofed sender pretending to be support@company-help.com."},
+  {id:13, text:"File beaconed to domain update-checker[.]net, matching known Trojan family."},
+  {id:14, text:"Incident: user credential compromise reported for user test.user@example.org."},
+  {id:15, text:"IDS alert triggered by suspicious DNS query to subdomain abc.def-malware.com."},
+  {id:16, text:"Phishing campaign distributing malicious PDF attachments detected in 42 inbound emails."},
+  {id:17, text:"Endpoint protection flagged executable located at C:\\Users\\Public\\runme.exe."},
+  {id:18, text:"Exploit attempt targeting CVE-2024-12345 observed from IP 102.165.40.77."},
+  {id:19, text:"Threat actor ‘DarkSpiral’ associated with infrastructure hosted on 91.200.12.33."},
+  {id:20, text:"Detected unencrypted credential transmission to domain insecure-api.biz."},
+  {id:21, text:"Suspicious file hash e2fc714c4727ee9395f324cd2e7f331f matched known RAT sample."},
+  {id:22, text:"Attack pattern corresponds with MITRE ATT&CK technique T1059.001 – PowerShell."},
+  {id:23, text:"Detected beacon interval pattern consistent with Cobalt Strike."},
+  {id:24, text:"Outbound connection attempt to TOR exit node 185.220.101.4 identified."},
+  {id:25, text:"Malicious JavaScript hosted on domain js-update-cdn[.]info used for drive-by download."},
+  {id:26, text:"Data exfiltration attempt detected via FTP to IP 203.0.113.99."},
+  {id:27, text:"Observed use of legitimate remote tool AnyDesk for lateral movement."},
+  {id:28, text:"Detected phishing template impersonating Microsoft 365 login page."},
+  {id:29, text:"Unusual login times from user admin@example.net outside normal work hours."},
+  {id:30, text:"Threat feed lists domain secure-check-auth[.]com distributing infostealer payloads."},
+  {id:31, text:"Suspicious PDF with embedded JavaScript detected during email scan."},
+  {id:32, text:"Network traffic showed connection to blacklisted IP 45.77.23.211 on port 8080."},
+  {id:33, text:"Executable ‘setup.exe’ dropped from compressed ZIP in phishing attachment."},
+  {id:34, text:"Indicators link malware sample hash b026324c6904b2a9cb4b88d6d61c81d1 to group FIN99."},
+  {id:35, text:"Unauthorized access attempt to admin console detected at 10.0.0.15."},
+  {id:36, text:"Detected outbound HTTP POST to suspicious endpoint /upload.php at 198.18.1.55."},
+  {id:37, text:"Anomalous process spawning cmd.exe from Word macro observed."},
+  {id:38, text:"Internal report: system log contains references to temp user account test123."},
+  {id:39, text:"SIEM correlation shows repeated failed logins followed by successful VPN access."},
+  {id:40, text:"Suspicious DNS tunneling activity from workstation WS-7788.local."},
+  {id:41, text:"Detected browser extension exfiltrating clipboard data to domain sync-data.io."},
+  {id:42, text:"User reported suspicious SMS containing link to login-verification[.]org."},
+  {id:43, text:"Detected usage of deprecated TLS 1.0 on connection to internal finance system."},
+  {id:44, text:"Phishing email subject 'Invoice Payment Due' contained malicious XLS macro."},
+  {id:45, text:"Threat actor IP rotation observed across 91.240.118.20–91.240.118.30 subnet."},
+  {id:46, text:"Observed Tor hidden service reference .onion URL linked to marketplace leak."},
+  {id:47, text:"Detected data staging activity using temporary folder C:\\Temp\\export.zip."},
+  {id:48, text:"Suspicious executable masquerading as svchost.exe found in user directory."},
+  {id:49, text:"Threat intelligence correlation links phishing infrastructure to campaign 'SilverRat'."},
+  {id:50, text:"Observed use of paste site for data exfiltration via pasteexample[.]net with encoded strings."}
+];
+
+
+let reports = sampleReports.map(r => ({...r, result: null, detected: []}));
+let nextId = reports.length + 1;
+
+/* ---------------------------
+   SENSITIVITY DETECTION PATTERNS
+   The heuristics below are simple.
+   Adjust or expand lists for more coverage.
+   --------------------------- */
+const patterns = {
+  email: { re: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, label: 'email' },
+  phone: { re: /(\+?\d{1,3}[\s-]?)?(?:\d{2,4}[\s-]?){1,4}\d{2,4}/g, label: 'phone' },
+  ip: { re: /\b(?:\d{1,3}\.){3}\d{1,3}\b/g, label: 'ipv4' },
+  coord: { re: /\b(?:lat(?:itude)?[:=]?\s*-?\d+\.\d+|lon(?:gitude)?[:=]?\s*-?\d+\.\d+|\b-?\d{1,2}\.\d+,\s*-?\d{1,3}\.\d+)\b/ig, label: 'coord' },
+  device: { re: /\b[0-9a-f]{8,}\b/ig, label: 'device-id' },
+  hash: { re: /\b[a-f0-9]{32,64}\b/ig, label: 'hash' },
+  domain: { re: /\b(?:[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?\.)+[a-z]{2,}\b/ig, label: 'domain' }
+};
+
+// small list of common names for demo. Expand for better detection.
+const nameList = ['john','jane','doe','smith','alice','bob','michael','sarah','james','mary'];
+const nameRe = new RegExp('\\b(' + nameList.join('|') + ')\\b', 'i');
+
+/* ---------------------------
+   Classification logic
+   Score-sensitive heuristics and threshold.
+   --------------------------- */
+function detectSensitive(text) {
+  const lower = text;
+  const found = {};
+  for (const k in patterns) {
+    const p = patterns[k];
+    const matches = (lower.match(p.re) || []).map(s => s.trim());
+    if (matches.length) found[p.label] = Array.from(new Set(matches));
+  }
+  // detect simple names
+  const nameMatches = (lower.match(nameRe) || []);
+  if (nameMatches.length) found['name'] = Array.from(new Set(nameMatches));
+
+  // generate score
+  // weight certain items higher
+  let score = 0;
+  if (found['email']) score += found['email'].length * 3;
+  if (found['phone']) score += found['phone'].length * 2;
+  if (found['coord']) score += found['coord'].length * 2;
+  if (found['name']) score += found['name'].length * 1;
+  if (found['device-id']) score += found['device-id'].length * 1;
+  // IPs and domains count less as they are often shareable
+  if (found['ipv4']) score += found['ipv4'].length * 0.5;
+  if (found['domain']) score += found['domain'].length * 0.5;
+  if (found['hash']) score += found['hash'].length * 0.2;
+
+  return { found, score };
+}
+
+function classify(text) {
+  const det = detectSensitive(text);
+  // threshold: score >= 3 means restricted (tune as needed)
+  const isRestricted = det.score >= 3;
+  return { restricted: isRestricted, detected: det.found, score: det.score };
+}
+
+/* ---------------------------
+   UI Rendering and Actions
+   --------------------------- */
+function renderReports() {
+  const container = document.getElementById('reports');
+  container.innerHTML = '';
+  for (const r of reports) {
+    const div = document.createElement('div');
+    div.className = 'report ' + (r.result === null ? '' : (r.result === 'restricted' ? 'restricted' : 'shareable'));
+    div.id = 'rep' + r.id;
+    const meta = `<div class="meta">Report ID: ${r.id}</div>`;
+    const body = `<div><strong>Text</strong><div style="margin:6px 0 8px;">${escapeHtml(r.text)}</div></div>`;
+    const actions = `<div><button onclick="runSingle(${r.id})">Check</button>
+                     <button onclick="markShare(${r.id})">Mark Shareable</button>
+                     <button onclick="markRestrict(${r.id})">Mark Restricted</button>
+                     <button onclick="removeReport(${r.id})">Remove</button>
+                     </div>`;
+    let detectedHtml = '';
+    if (r.detected && Object.keys(r.detected).length) {
+      detectedHtml = '<div class="detected"><strong>Detected items</strong>: ';
+      const parts = [];
+      for (const key of Object.keys(r.detected)) {
+        parts.push(`<span class="tag">${key}: ${r.detected[key].slice(0,3).join(', ')}${r.detected[key].length>3?'...':''}</span>`);
+      }
+      detectedHtml += parts.join(' ') + '</div>';
+    }
+    const resultHtml = r.result ? `<div style="margin-top:8px;"><strong>Result:</strong> <span style="font-weight:700; color:${r.result==='restricted'?'#b91c1c':'#0b6623'}">${r.result.toUpperCase()}</span></div>` : '';
+    div.innerHTML = meta + body + actions + detectedHtml + resultHtml;
+    container.appendChild(div);
+  }
+  renderSummary();
+}
+
+function runSingle(id) {
+  const idx = reports.findIndex(r => r.id === id);
+  if (idx < 0) return;
+  const r = reports[idx];
+  const out = classify(r.text);
+  r.detected = out.detected;
+  r.score = out.score;
+  r.result = out.restricted ? 'restricted' : 'shareable';
+  renderReports();
+}
+
+function runAll() {
+  for (let i=0;i<reports.length;i++) {
+    const out = classify(reports[i].text);
+    reports[i].detected = out.detected;
+    reports[i].score = out.score;
+    reports[i].result = out.restricted ? 'restricted' : 'shareable';
+  }
+  renderReports();
+}
+
+function markShare(id) {
+  const r = reports.find(x=>x.id===id);
+  if (!r) return;
+  r.result = 'shareable';
+  renderReports();
+}
+function markRestrict(id) {
+  const r = reports.find(x=>x.id===id);
+  if (!r) return;
+  r.result = 'restricted';
+  renderReports();
+}
+function removeReport(id) {
+  reports = reports.filter(r=>r.id!==id);
+  renderReports();
+}
+
+function addCustom() {
+  const txt = document.getElementById('newReport').value.trim();
+  if (!txt) { alert('Paste or type a report first.'); return; }
+  const obj = { id: nextId++, text: txt, result: null, detected: [] };
+  reports.unshift(obj); // add to top
+  document.getElementById('newReport').value = '';
+  renderReports();
+}
+
+function clearResults() {
+  for (const r of reports) {
+    r.result = null;
+    r.detected = [];
+    r.score = 0;
+  }
+  renderReports();
+}
+
+function renderSummary() {
+  const total = reports.length;
+  const restricted = reports.filter(r => r.result === 'restricted').length;
+  const shareable = reports.filter(r => r.result === 'shareable').length;
+  const undecided = total - restricted - shareable;
+  const s = document.getElementById('summary');
+  s.innerHTML = `Total reports: ${total} • Restricted: ${restricted} • Shareable: ${shareable} • Not checked: ${undecided}`;
+}
+
+/* ---------------------------
+   CSV Download for results
+   --------------------------- */
+function downloadCSV() {
+  // create rows
+  const header = ['id','text','result','score','detected_items'];
+  const rows = [header];
+  for (const r of reports) {
+    const detected = JSON.stringify(r.detected || {});
+    rows.push([r.id, r.text.replace(/\n/g,' '), r.result || '', r.score||0, detected]);
+  }
+  const csv = rows.map(r => r.map(cell => '"' + String(cell).replace(/"/g,'""') + '"').join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'ccti_results.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/* ---------------------------
+   Utilities
+   --------------------------- */
+function escapeHtml(text) {
+  return text.replace(/[&<>"']/g, function(m){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]; });
+}
+
+/* initial render */
+renderReports();
+
+</script>
+</body>
+</html>
